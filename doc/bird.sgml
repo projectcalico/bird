@@ -811,7 +811,10 @@ This argument can be omitted if there exists only a single instance.
 	Put the BFD sessions of BGP neighbors that have the <cf/bfd admin down/
 	option into the AdminDown state, and signal it to them. Meant to be run
 	just before a planned restart of BIRD. A session stays in AdminDown
-	while its BGP protocol stays up.
+	while its BGP protocol stays up; restarting the BFD protocol brings it
+	back. The reply gives the number of sessions and the longest detection
+	time among those that were Up, which is how long to wait before
+	stopping BIRD (<rfc id="5882">, section 8).
 
 	<tag><label id="cli-show-symbols">show symbols [table|filter|function|protocol|template|roa|<m/symbol/]</tag>
 	Show the list of symbols defined in the configuration (names of
