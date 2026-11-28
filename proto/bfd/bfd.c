@@ -1091,11 +1091,18 @@ bfd_copy_config(struct proto_config *dest, struct proto_config *src UNUSED)
  *
  * Nothing moves a session out of AdminDown. It ends when the session is
  * removed, which happens when its last client goes away.
+ *
+ * RFC 5882 section 8 also asks for AdminDown to be asserted for at least one
+ * Detection Time. Only the caller knows when BIRD stops, so the reply carries
+ * the longest Detection Time, as the neighbors see it, for the caller to wait
+ * out. Only sessions that were Up count: the neighbor of any other session has
+ * no Up session to lose, so there is nothing to wait for.
  */
 void
 bfd_admin_down(struct proto *P)
 {
   struct bfd_proto *p = (struct bfd_proto *) P;
+  btime detect = 0;
   uint n = 0;
   int i;
 
@@ -1119,6 +1126,10 @@ bfd_admin_down(struct proto *P)
 
     if (wanted)
     {
+      /* Taken before the state change, which moves the session to the idle TX interval */
+      if (s->loc_state == BFD_STATE_UP)
+        detect = MAX(detect, (btime) MAX(s->des_min_tx_int, s->rem_min_rx_int) * s->detect_mult);
+
       bfd_session_update_state(s, BFD_STATE_ADMIN_DOWN, BFD_DIAG_ADMIN_DOWN);
       log(L_INFO "%s: Session to %I set to AdminDown", p->p.name, s->addr);
 
@@ -1132,7 +1143,8 @@ bfd_admin_down(struct proto *P)
   HASH_WALK_END;
   birdloop_leave(p->loop);
 
-  cli_msg(13, "%s: %u sessions set to AdminDown", p->p.name, n);
+  cli_msg(13, "%s: %u sessions set to AdminDown, detection time %u ms",
+    p->p.name, n, (uint) (detect TO_MS));
 }
 
 void
