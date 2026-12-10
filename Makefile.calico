@@ -135,7 +135,7 @@ endif
 ###############################################################################
 .PHONY: ci cd
 ## Run what CI runs
-ci: image-all test-protocol-support
+ci: image-all test-protocol-support test-bfd-admin-down
 
 ## Deploys images to registry
 cd: image-all
@@ -170,3 +170,9 @@ test-protocol-support: image
 	$(TEST_CONFIG) bfd.conf
 	# bfd_admin_down.conf marks a BGP neighbor for BFD AdminDown.
 	$(TEST_CONFIG) bfd_admin_down.conf
+
+# Test BFD AdminDown between three routers, for IPv4 and then IPv6.
+.PHONY: test-bfd-admin-down
+test-bfd-admin-down: image
+	docker-image/test-bfd-admin-down.sh $(CONTAINER_NAME):latest-$(BUILDARCH) 4
+	docker-image/test-bfd-admin-down.sh $(CONTAINER_NAME):latest-$(BUILDARCH) 6
