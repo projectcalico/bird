@@ -63,11 +63,14 @@ wait_for() {
 }
 
 bgp_established() { cli "$1" show protocols "$2" | grep -q Established; }
-bgp_not_established() { ! bgp_established "$@"; }
+# The negative checks need a reply that names the state, so a failed query does not pass them.
+bgp_not_established() {
+	cli "$1" show protocols "$2" | awk -v p="$2" '$1 == p { found = 1; if (/Established/) est = 1 } END { exit !(found && !est) }'
+}
 bfd_state() { cli "$1" show bfd sessions | awk -v a="$(addr "$2")" '$1 == a { print $3 }'; }
 bfd_is() { [ "$(bfd_state "$1" "$2")" = "$3" ]; }
 has_route() { cli "$1" show route "$ROUTE" | grep -q "$ROUTE"; }
-has_no_route() { ! has_route "$1"; }
+has_no_route() { cli "$1" show route "$ROUTE" | grep -q "Network not in table"; }
 logged() { docker exec "$(name "$1")" grep -q "$2" $LOG; }
 
 # peer <local> <remote> <marked>: one BGP protocol block.
@@ -169,8 +172,8 @@ cli 1 bfd admin down | grep -q "detection time 900 ms" || fail "no detection tim
 wait_for "BFD Down on b" bfd_is 2 1 Down
 docker exec "$(name 1)" sh -c "kill -9 \$(cat $PIDFILE)"
 wait_for "b to see BGP close" bgp_not_established 2 to_1
-# Longer than b's detection time, so a BFD timeout would have fired by now.
-sleep 2
+# a's last packets carried its idle TX interval of 1 s, so b's hold timer is 3 s. Wait past it.
+sleep 4
 logged 2 "BFD session down" && fail "b treated AdminDown as a failure"
 has_route 2 || fail "b lost the route"
 

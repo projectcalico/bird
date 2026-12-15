@@ -1095,8 +1095,9 @@ bfd_copy_config(struct proto_config *dest, struct proto_config *src UNUSED)
  * RFC 5882 section 8 also asks for AdminDown to be asserted for at least one
  * Detection Time. Only the caller knows when BIRD stops, so the reply carries
  * the longest Detection Time, as the neighbors see it, for the caller to wait
- * out. Only sessions that were Up count: the neighbor of any other session has
- * no Up session to lose, so there is nothing to wait for.
+ * out, rounded up to a millisecond. A session counts if it was Up or Init: the
+ * neighbor of an Init session may be Up already. The neighbor of any other
+ * session has no Up session to lose, so there is nothing to wait for.
  */
 void
 bfd_admin_down(struct proto *P)
@@ -1127,14 +1128,16 @@ bfd_admin_down(struct proto *P)
     if (wanted)
     {
       /* Taken before the state change, which moves the session to the idle TX interval */
-      if (s->loc_state == BFD_STATE_UP)
+      if (s->loc_state >= BFD_STATE_INIT)
         detect = MAX(detect, (btime) MAX(s->des_min_tx_int, s->rem_min_rx_int) * s->detect_mult);
 
       bfd_session_update_state(s, BFD_STATE_ADMIN_DOWN, BFD_DIAG_ADMIN_DOWN);
       log(L_INFO "%s: Session to %I set to AdminDown", p->p.name, s->addr);
 
-      for (i = 0; i < BFD_ADMIN_DOWN_BURST; i++)
-        bfd_send_ctl(p, s, 0);
+      /* The burst obeys the rules that stop the TX timer (RFC 5880 section 6.8.7) */
+      if (!(s->passive && (s->rem_id == 0)) && (s->rem_min_rx_int != 0))
+        for (i = 0; i < BFD_ADMIN_DOWN_BURST; i++)
+          bfd_send_ctl(p, s, 0);
 
       bfd_session_control_tx_timer(s, 0);
       n++;
@@ -1144,7 +1147,7 @@ bfd_admin_down(struct proto *P)
   birdloop_leave(p->loop);
 
   cli_msg(13, "%s: %u sessions set to AdminDown, detection time %u ms",
-    p->p.name, n, (uint) (detect TO_MS));
+    p->p.name, n, (uint) ((detect + (1 MS) - 1) TO_MS));
 }
 
 void
