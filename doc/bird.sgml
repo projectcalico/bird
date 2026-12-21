@@ -811,10 +811,16 @@ This argument can be omitted if there exists only a single instance.
 	Put the BFD sessions of BGP neighbors that have the <cf/bfd admin down/
 	option into the AdminDown state, and signal it to them. Meant to be run
 	just before a planned restart of BIRD. A session is shared by all
-	protocols that use BFD with the same neighbor, so the command also
-	withdraws a static route with <cf/bfd/ to that neighbor. A session
-	stays in AdminDown until its last client releases it; restarting the
-	BFD protocol brings it back. The reply gives the number of sessions and the
+	protocols that use BFD with the same neighbor. A static route with the
+	<cf/bfd/ option is active only while the session to its gateway is Up,
+	so the static protocol withdraws such a route when this command takes
+	the session down.
+
+	A session stays in AdminDown, and does not detect failures, until its
+	last client releases it. If the restart is called off, restart the BFD
+	protocol to bring the sessions back. That restarts all sessions of the
+	protocol, so a neighbor without the <cf/bfd admin down/ option sees a
+	failure. The reply gives the number of sessions and the
 	longest detection time among those that were Up or Init, rounded up to
 	a millisecond, which is how long to wait before stopping BIRD
 	(<rfc id="5882">, section 8).

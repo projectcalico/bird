@@ -5,13 +5,17 @@
 #   b  marks a, so it must keep its BGP session and a's route
 #   c  does not mark a, so it must drop its BGP session
 #
-# Usage: test-bfd-admin-down.sh <image> <4|6>
+# The routers run in Alpine, because the test needs a shell and only the amd64
+# BIRD image has one.
+#
+# Usage: test-bfd-admin-down.sh <directory with the BIRD binaries> <4|6>
 
 set -euo pipefail
 
-IMAGE=$1
+BINDIR=$1
 FAMILY=$2
 
+IMAGE=alpine:3.17
 NET=bird-bfd-test-$$
 SOCK=/var/run/bird-test.ctl
 PIDFILE=/var/run/bird-test.pid
@@ -42,6 +46,8 @@ fail() {
 	for r in 1 2 3; do
 		echo "--- router $r" >&2
 		docker inspect "$(name "$r")" >/dev/null 2>&1 || continue
+		# The test may have stopped BIRD, and a stopped BIRD never answers birdcl.
+		docker exec "$(name "$r")" sh -c "kill -CONT \$(cat $PIDFILE)" >&2 || true
 		cli "$r" show protocols >&2 || true
 		cli "$r" show bfd sessions >&2 || true
 		docker exec "$(name "$r")" cat $LOG >&2 || true
@@ -71,6 +77,7 @@ bfd_state() { cli "$1" show bfd sessions | awk -v a="$(addr "$2")" '$1 == a { pr
 bfd_is() { [ "$(bfd_state "$1" "$2")" = "$3" ]; }
 has_route() { cli "$1" show route "$ROUTE" | grep -q "$ROUTE"; }
 has_no_route() { cli "$1" show route "$ROUTE" | grep -q "Network not in table"; }
+bfd_interval_is() { cli "$1" show bfd sessions | awk -v a="$(addr "$2")" -v i="$3" '$1 == a && $(NF-1) == i { ok = 1 } END { exit !ok }'; }
 logged() { docker exec "$(name "$1")" grep -q "$2" $LOG; }
 
 # peer <local> <remote> <marked>: one BGP protocol block.
@@ -91,13 +98,14 @@ protocol bgp to_$2 {
 EOF
 }
 
+# config <router> [<BFD interval>]
 config() {
 	cat <<EOF
 router id 10.251.0.1$1;
 log "$LOG" all;
 protocol device { }
 protocol bfd {
-  multihop { interval 300 ms; multiplier 3; };
+  multihop { interval ${2:-300 ms}; multiplier 3; };
 }
 EOF
 	case $1 in
@@ -111,13 +119,16 @@ EOF
 	esac
 }
 
+write_config() { config "$@" | docker exec -i "$(name "$1")" sh -c 'cat > /etc/bird-test.conf'; }
+
 docker network create --ipv6 --subnet 10.251.0.0/24 --subnet fd00:251::/64 "$NET" >/dev/null
 
 for r in 1 2 3; do
 	docker run -d --name "$(name "$r")" --network "$NET" \
 		--ip "10.251.0.1$r" --ip6 "fd00:251::1$r" \
 		--cap-add NET_ADMIN --entrypoint /bin/sleep "$IMAGE" 3600 >/dev/null
-	config "$r" | docker exec -i "$(name "$r")" sh -c 'cat > /etc/bird-test.conf'
+	docker cp "$BINDIR/." "$(name "$r"):/" >/dev/null
+	write_config "$r"
 	docker exec "$(name "$r")" $BIRD -c /etc/bird-test.conf -s $SOCK -P $PIDFILE
 done
 
@@ -146,6 +157,7 @@ wait_for "BFD Down on b" bfd_is 2 1 Down
 wait_for "c to drop BGP" bgp_not_established 3 to_1
 wait_for "c to lose the route" has_no_route 3
 logged 2 "sent AdminDown" || fail "b did not log the AdminDown"
+# c's log shows the failure. Its BFD state does not stay Down, because BGP asks for a new session at once.
 logged 3 "BFD session down" || fail "c did not log a BFD failure"
 sleep 2
 logged 2 "BFD session down" && fail "b treated AdminDown as a failure"
@@ -166,6 +178,27 @@ cli 1 restart bfd1 >/dev/null
 wait_for "BFD Up on a" bfd_is 1 2 Up
 wait_for "BFD Up on b" bfd_is 2 1 Up
 bgp_established 2 to_1 || fail "b dropped BGP while a's BFD restarted"
+
+echo "== the detection time uses an interval that b has not confirmed yet"
+write_config 1 "3 s"
+cli 1 configure >/dev/null
+wait_for "the 3 s interval on a" bfd_interval_is 1 2 3.000
+# A stopped b cannot confirm the next change. a's own hold timer is now 9 s, so a stays Up.
+docker exec "$(name 2)" sh -c "kill -STOP \$(cat $PIDFILE)"
+write_config 1 "4 s"
+cli 1 configure >/dev/null
+bfd_is 1 2 Up || fail "session a-b went down too early"
+bfd_interval_is 1 2 3.000 || fail "b confirmed the new interval"
+reply=$(cli 1 bfd admin down | tail -1)
+want="bfd1: 2 sessions set to AdminDown, detection time 12000 ms"
+[ "$reply" = "$want" ] || fail "reply was '$reply', want '$want'"
+docker exec "$(name 2)" sh -c "kill -CONT \$(cat $PIDFILE)"
+write_config 1
+cli 1 configure >/dev/null
+cli 1 restart bfd1 >/dev/null
+wait_for "BFD Up on a" bfd_is 1 2 Up
+wait_for "BFD Up on b" bfd_is 2 1 Up
+wait_for "the 300 ms interval on a" bfd_interval_is 1 2 0.300
 
 echo "== b keeps the route when a is killed after AdminDown"
 cli 1 bfd admin down | grep -q "detection time 900 ms" || fail "no detection time after the BFD restart"

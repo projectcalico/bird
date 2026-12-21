@@ -173,6 +173,7 @@ test-protocol-support: image
 
 # Test BFD AdminDown between three routers, for IPv4 and then IPv6.
 .PHONY: test-bfd-admin-down
-test-bfd-admin-down: image
-	docker-image/test-bfd-admin-down.sh $(CONTAINER_NAME):latest-$(BUILDARCH) 4
-	docker-image/test-bfd-admin-down.sh $(CONTAINER_NAME):latest-$(BUILDARCH) 6
+test-bfd-admin-down:
+	$(MYMAKE) build ARCH=$(BUILDARCH)
+	docker-image/test-bfd-admin-down.sh dist/$(BUILDARCH) 4
+	docker-image/test-bfd-admin-down.sh dist/$(BUILDARCH) 6

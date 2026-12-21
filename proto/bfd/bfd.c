@@ -1087,7 +1087,10 @@ bfd_copy_config(struct proto_config *dest, struct proto_config *src UNUSED)
  *
  * A session that is not Up may send only one packet per second or slower
  * (RFC 5880 section 6.8.3), and the caller is about to stop BIRD. So the new
- * state is sent a few times at once, in case a packet is lost.
+ * state is sent a few times at once, in case a packet is lost. Section 6.8.7
+ * asks for one packet at once when the state changes. The copies after it break
+ * that section's minimum interval, once per command, because a neighbor that
+ * misses the only packet takes the restart for a failure.
  *
  * Nothing moves a session out of AdminDown. It ends when the session is
  * removed, which happens when its last client goes away.
@@ -1127,14 +1130,18 @@ bfd_admin_down(struct proto *P)
 
     if (wanted)
     {
-      /* Taken before the state change, which moves the session to the idle TX interval */
+      /*
+       * Taken before the state change, which moves the session to the idle TX
+       * interval. des_min_tx_new is the interval in our packets, so it is the
+       * one the neighbor uses. It is ahead of des_min_tx_int during a poll.
+       */
       if (s->loc_state >= BFD_STATE_INIT)
-        detect = MAX(detect, (btime) MAX(s->des_min_tx_int, s->rem_min_rx_int) * s->detect_mult);
+        detect = MAX(detect, (btime) MAX(s->des_min_tx_new, s->rem_min_rx_int) * s->detect_mult);
 
       bfd_session_update_state(s, BFD_STATE_ADMIN_DOWN, BFD_DIAG_ADMIN_DOWN);
       log(L_INFO "%s: Session to %I set to AdminDown", p->p.name, s->addr);
 
-      /* The burst obeys the rules that stop the TX timer (RFC 5880 section 6.8.7) */
+      /* No burst where RFC 5880 section 6.8.7 stops the TX timer */
       if (!(s->passive && (s->rem_id == 0)) && (s->rem_min_rx_int != 0))
         for (i = 0; i < BFD_ADMIN_DOWN_BURST; i++)
           bfd_send_ctl(p, s, 0);
