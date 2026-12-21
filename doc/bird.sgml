@@ -807,6 +807,24 @@ This argument can be omitted if there exists only a single instance.
 	<tag><label id="cli-show-bfd-sessions">show bfd sessions [<m/name/]</tag>
 	Show information about BFD sessions.
 
+	<tag><label id="cli-bfd-admin-down">bfd admin down [<m/name/]</tag>
+	Put the BFD sessions of BGP neighbors that have the <cf/bfd admin down/
+	option into the AdminDown state, and signal it to them. Meant to be run
+	just before a planned restart of BIRD. A session is shared by all
+	protocols that use BFD with the same neighbor. A static route with the
+	<cf/bfd/ option is active only while the session to its gateway is Up,
+	so the static protocol withdraws such a route when this command takes
+	the session down.
+
+	A session stays in AdminDown, and does not detect failures, until its
+	last client releases it. If the restart is called off, restart the BFD
+	protocol to bring the sessions back. That restarts all sessions of the
+	protocol, so a neighbor without the <cf/bfd admin down/ option sees a
+	failure. The reply gives the number of sessions and the
+	longest detection time among those that were Up or Init, rounded up to
+	a millisecond, which is how long to wait before stopping BIRD
+	(<rfc id="5882">, section 8).
+
 	<tag><label id="cli-show-symbols">show symbols [table|filter|function|protocol|template|roa|<m/symbol/]</tag>
 	Show the list of symbols defined in the configuration (names of
 	protocols, routing tables etc.).
@@ -2009,6 +2027,14 @@ using the following configuration parameters:
 	to trigger graceful restart instead of regular restart.  Note that BFD
 	protocol also has to be configured, see <ref id="bfd" name="BFD">
 	section for details. Default: disabled.
+
+	<tag><label id="bgp-bfd-admin-down">bfd admin down <M>switch</M></tag>
+	Use the BFD AdminDown state for planned restarts with this neighbor
+	(<rfc id="5882">, section 3.2). When the neighbor signals AdminDown, the
+	BFD session goes down but the BGP session is kept. The <cf/bfd admin
+	down/ command signals AdminDown to the neighbors that have this option.
+	The word <cf/admin/ is a keyword, so it cannot name a protocol, a table,
+	a filter or any other symbol. Default: disabled.
 
 	<tag><label id="bgp-ttl-security">ttl security <m/switch/</tag>
 	Use GTSM (<rfc id="5082"> - the generalized TTL security mechanism). GTSM
