@@ -1398,6 +1398,36 @@ sk_passive_connected(sock *s, int type)
   return 1;
 }
 
+/* RFC 5881 section 4 wants BFD source ports in this range. */
+#define SK_HIGH_PORT_MIN	49152
+#define SK_HIGH_PORT_COUNT	16384
+#define SK_HIGH_PORT_TRIES	64
+
+static int
+sk_bind(sock *s, ip_addr addr, int port)
+{
+  sockaddr sa;
+  int i;
+
+  /*
+   * Linux has no IP_PORTRANGE_HIGH, and its own choice can be below the high
+   * range. Try random ports first, and let the kernel choose if none is free.
+   */
+  if (!port && (s->flags & SKF_HIGH_PORT))
+    for (i = 0; i < SK_HIGH_PORT_TRIES; i++)
+    {
+      sockaddr_fill(&sa, s->af, addr, s->iface, SK_HIGH_PORT_MIN + random_u32() % SK_HIGH_PORT_COUNT);
+      if (bind(s->fd, &sa.sa, SA_LEN(sa)) == 0)
+	return 0;
+
+      if (errno != EADDRINUSE)
+	break;
+    }
+
+  sockaddr_fill(&sa, s->af, addr, s->iface, port);
+  return bind(s->fd, &sa.sa, SA_LEN(sa));
+}
+
 /**
  * sk_open - open a socket
  * @s: socket
@@ -1485,8 +1515,7 @@ sk_open(sock *s)
 	if (sk_set_high_port(s) < 0)
 	  log(L_WARN "Socket error: %s%#m", s->err);
 
-    sockaddr_fill(&sa, af, bind_addr, s->iface, bind_port);
-    if (bind(fd, &sa.sa, SA_LEN(sa)) < 0)
+    if (sk_bind(s, bind_addr, bind_port) < 0)
       ERR2("bind");
   }
 
