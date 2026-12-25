@@ -1648,10 +1648,9 @@ interaction with client protocols as defined in <rfc id="5882">.
 development, expect some rough edges and possible UI and configuration changes
 in the future. Also note that we currently support at most one protocol instance.
 
-<p>BFD packets are sent with a dynamic source port number. Linux systems use by
-default a bit different dynamic port range than the IANA approved one
-(49152-65535). If you experience problems with compatibility, please adjust
-<cf>/proc/sys/net/ipv4/ip_local_port_range</cf>.
+<p>BFD packets are sent from a random source port in the range 49152-65535, as
+<rfc id="5881"> requires. If BIRD finds no free port there, the kernel chooses
+one, and some routers drop packets from a port outside that range.
 
 <sect1>Configuration
 <label id="bfd-config">
