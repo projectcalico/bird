@@ -135,7 +135,7 @@ endif
 ###############################################################################
 .PHONY: ci cd
 ## Run what CI runs
-ci: image-all test-protocol-support test-bfd-admin-down
+ci: image-all test-protocol-support test-bfd-admin-down test-bfd-source-port
 
 ## Deploys images to registry
 cd: image-all
@@ -177,3 +177,10 @@ test-bfd-admin-down:
 	$(MYMAKE) build ARCH=$(BUILDARCH)
 	docker-image/test-bfd-admin-down.sh dist/$(BUILDARCH) 4
 	docker-image/test-bfd-admin-down.sh dist/$(BUILDARCH) 6
+
+# Test the source ports that BFD sends from, for IPv4 and then IPv6.
+.PHONY: test-bfd-source-port
+test-bfd-source-port:
+	$(MYMAKE) build ARCH=$(BUILDARCH)
+	docker-image/test-bfd-source-port.sh dist/$(BUILDARCH) 4
+	docker-image/test-bfd-source-port.sh dist/$(BUILDARCH) 6
