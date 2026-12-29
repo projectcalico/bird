@@ -79,8 +79,11 @@ has_route() { cli "$1" show route "$ROUTE" | grep -q "$ROUTE"; }
 has_no_route() { cli "$1" show route "$ROUTE" | grep -q "Network not in table"; }
 bfd_interval_is() { cli "$1" show bfd sessions | awk -v a="$(addr "$2")" -v i="$3" '$1 == a && $(NF-1) == i { ok = 1 } END { exit !ok }'; }
 logged() { docker exec "$(name "$1")" grep -q "$2" $LOG; }
+# BGP can also log this while the sessions come up, so only lines after the first AdminDown count.
+bfd_failure_logged() { docker exec "$(name "$1")" sed -n '/sent AdminDown/,$p' $LOG | grep "BFD session down" >/dev/null; }
 
 # peer <local> <remote> <marked>: one BGP protocol block.
+# Only router a connects, because two connections at once collide and reset the session.
 peer() {
 	cat <<EOF
 protocol bgp to_$2 {
@@ -89,6 +92,7 @@ protocol bgp to_$2 {
   neighbor $(addr "$2") as 6450$2;
   source address $(addr "$1");
   multihop;
+  passive $([ "$1" = 1 ] && echo off || echo on);
   bfd on;
   bfd admin down $3;
   graceful restart on;
@@ -158,9 +162,9 @@ wait_for "c to drop BGP" bgp_not_established 3 to_1
 wait_for "c to lose the route" has_no_route 3
 logged 2 "sent AdminDown" || fail "b did not log the AdminDown"
 # c's log shows the failure. Its BFD state does not stay Down, because BGP asks for a new session at once.
-logged 3 "BFD session down" || fail "c did not log a BFD failure"
+bfd_failure_logged 3 || fail "c did not log a BFD failure"
 sleep 2
-logged 2 "BFD session down" && fail "b treated AdminDown as a failure"
+bfd_failure_logged 2 && fail "b treated AdminDown as a failure"
 bgp_established 2 to_1 || fail "b dropped BGP"
 bgp_established 1 to_2 || fail "a dropped BGP to b"
 has_route 2 || fail "b lost the route"
@@ -207,7 +211,7 @@ docker exec "$(name 1)" sh -c "kill -9 \$(cat $PIDFILE)"
 wait_for "b to see BGP close" bgp_not_established 2 to_1
 # a's last packets carried its idle TX interval of 1 s, so b's hold timer is 3 s. Wait past it.
 sleep 4
-logged 2 "BFD session down" && fail "b treated AdminDown as a failure"
+bfd_failure_logged 2 && fail "b treated AdminDown as a failure"
 has_route 2 || fail "b lost the route"
 
 echo "PASS: IPv$FAMILY"
